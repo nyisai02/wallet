@@ -5,6 +5,7 @@ import { Dashboard } from './dashboard/dashboard'
 import { QrPayments } from './qr/qr-payments'
 import { SavingsProgress } from './savings/savings-progress'
 import { download } from './shared/download'
+import { createReceiptImage } from './transactions/receipt-image'
 import { TransactionHistory } from './transactions/transaction-history'
 import { QuickContacts } from './transfers/quick-contacts'
 import { WalletCard } from './wallet/wallet-card'
@@ -91,6 +92,8 @@ export class App {
   protected readonly providersError = signal('')
   protected readonly draft = signal<WalletDraft | null>(null)
   protected readonly receipt = signal<PaymentReceipt | null>(null)
+  protected readonly downloadingReceipt = signal(false)
+  protected readonly receiptDownloadError = signal('')
   protected readonly notice = signal('')
   protected readonly unread = signal(false)
   protected readonly lastNotification = signal<Transaction | null>(null)
@@ -230,6 +233,7 @@ export class App {
     if (this.busy()) return
     this.draft.set(null)
     this.receipt.set(transaction)
+    this.receiptDownloadError.set('')
     this.error.set('')
     this.modal.set(panel)
     const dialog = this.dialog().nativeElement
@@ -332,10 +336,28 @@ export class App {
     this.toast('Notifications marked as read')
   }
 
-  protected saveStatement(transaction?: Transaction): void {
-    const transactions = transaction ? [transaction] : this.visibleTransactions()
-    download(transactionCsv(transactions, this.currency()), 'text/csv;charset=utf-8', transaction ? transaction.id + '.csv' : 'wallet-demo-statement.csv')
-    this.toast(transaction ? 'Receipt downloaded' : 'Statement downloaded')
+  protected saveStatement(): void {
+    download(transactionCsv(this.visibleTransactions(), this.currency()), 'text/csv;charset=utf-8', 'wallet-demo-statement.csv')
+    this.toast('Statement downloaded')
+  }
+
+  protected async saveReceipt(transaction: Transaction): Promise<void> {
+    if (this.downloadingReceipt()) return
+    this.downloadingReceipt.set(true)
+    this.receiptDownloadError.set('')
+    try {
+      const source = this.preview() ? 'Standalone preview' : 'Demo Wallet sandbox'
+      const image = await createReceiptImage(transaction, source)
+      const reference = transactionReference(transaction)?.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 80)
+      const filename = reference ? 'mybank-receipt-' + reference + '.png' : 'mybank-receipt.png'
+      download(image, 'image/png', filename)
+    } catch {
+      if (this.receipt() === transaction) {
+        this.receiptDownloadError.set('The receipt image could not be created. Please try again.')
+      }
+    } finally {
+      this.downloadingReceipt.set(false)
+    }
   }
 
   private toast(message: string): void {

@@ -1,5 +1,5 @@
-export function download(contents: string, type: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([contents], { type }))
+export function download(contents: string | Blob, type: string, filename: string): void {
+  const url = URL.createObjectURL(typeof contents === 'string' ? new Blob([contents], { type }) : contents)
   const link = document.createElement('a')
   link.href = url
   link.download = filename

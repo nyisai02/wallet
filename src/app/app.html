@@ -412,7 +412,12 @@
   @if (transaction.status === 'Pending' && transaction.transferId) {
     <button type="button" class="primary mt-5 w-full" [disabled]="busy()" (click)="refreshTransferStatus()">{{ busy() ? 'Checking…' : 'Check transfer status' }}</button>
   } @else if (transaction.status === undefined || transaction.status === 'Completed') {
-    <button type="button" class="primary mt-5 w-full" [disabled]="busy()" (click)="saveStatement(transaction)"><svg lucideIcon="download" [size]="16" aria-hidden="true" /> Download receipt</button>
+    @if (receiptDownloadError()) {
+      <p role="alert" class="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ receiptDownloadError() }}</p>
+    }
+    <button type="button" class="primary mt-5 w-full" [disabled]="busy() || downloadingReceipt()" (click)="saveReceipt(transaction)">
+      <svg lucideIcon="download" [size]="16" aria-hidden="true" /> {{ downloadingReceipt() ? 'Preparing receipt…' : 'Download receipt' }}
+    </button>
   }
 </ng-template>
 
