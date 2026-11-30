@@ -22,10 +22,16 @@ export class WalletStore {
   private readonly demoSession = signal<DemoSession | null>(null)
   private readonly standalone = signal(false)
   private readonly pending = signal<PaymentReceipt[]>([])
+  private readonly refreshInProgress = signal(false)
+  private readonly refreshFailure = signal('')
+  private refreshRequest?: Promise<void>
+
   readonly session = this.demoSession.asReadonly()
   readonly preview = this.standalone.asReadonly()
   readonly pendingTransfers = this.pending.asReadonly()
   readonly wallet = this.state.asReadonly()
+  readonly refreshing = this.refreshInProgress.asReadonly()
+  readonly refreshError = this.refreshFailure.asReadonly()
   readonly currency = computed(() => this.session()?.currency ?? 'MMK')
   readonly account = computed(() => {
     const profile = this.session()?.account
@@ -63,19 +69,37 @@ export class WalletStore {
     this.demoSession.set(null)
     this.standalone.set(false)
     this.pending.set([])
+    this.refreshFailure.set('')
   }
 
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    if (this.refreshRequest) return this.refreshRequest
     const session = this.session()
-    if (!session) return
+    if (!session) return Promise.resolve()
     const { mobile } = session.account
-    const [profile, entries] = await Promise.all([demoWalletApi.account(mobile), demoWalletApi.history(mobile)])
-    if (this.session() !== session) return
-    this.state.update(wallet => ({
-      ...wallet,
-      balance: apiAmount(profile.amount),
-      transactions: ledgerTransactions(entries, session.currency),
-    }))
+
+    this.refreshInProgress.set(true)
+    this.refreshFailure.set('')
+    this.refreshRequest = Promise.all([demoWalletApi.account(mobile), demoWalletApi.history(mobile)])
+      .then(([profile, entries]) => {
+        if (this.session() !== session) return
+        this.state.update(wallet => ({
+          ...wallet,
+          balance: apiAmount(profile.amount),
+          transactions: ledgerTransactions(entries, session.currency),
+        }))
+      })
+      .catch((error: unknown) => {
+        if (this.session() !== session) return
+        const detail = error instanceof Error ? ' ' + error.message : ''
+        this.refreshFailure.set('Wallet data could not be refreshed.' + detail)
+      })
+      .finally(() => {
+        this.refreshRequest = undefined
+        this.refreshInProgress.set(false)
+      })
+
+    return this.refreshRequest
   }
 
   async providers(): Promise<string[]> {
@@ -131,6 +155,8 @@ export class WalletStore {
   }
 
   async post(draft: WalletDraft): Promise<PaymentReceipt> {
+    // Finish any earlier read before updating the balance.
+    await this.refreshRequest
     const session = this.session()
     if (!session) {
       const result = postTransfer(this.wallet(), draft)
